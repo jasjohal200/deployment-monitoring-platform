@@ -56,7 +56,7 @@ jobs:
           curl -fsS http://localhost:8000/metrics | head -20
           docker rm -f app-smoke
       - name: Trivy image vulnerability scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           image-ref: deployment-monitoring-platform:${{ github.sha }}
           format: table
