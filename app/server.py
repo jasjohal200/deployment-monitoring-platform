@@ -7,7 +7,7 @@ Endpoints:
     GET /version  JSON build/version information
 
 Run locally:
-    python3 -m app.server            # listens on 0.0.0.0:8000 by default
+    python3 -m app.server            # listens on 127.0.0.1:8000 by default
     PORT=9000 python3 -m app.server  # custom port
 
 Simulate a failing dependency (for alert / rollback practice):
@@ -150,7 +150,7 @@ def make_handler(metrics: Metrics):
     return Handler
 
 
-def create_server(host: str = "0.0.0.0", port: int = 8000, metrics: Metrics | None = None):
+def create_server(host: str = "127.0.0.1", port: int = 8000, metrics: Metrics | None = None):
     """Create (but do not start) the HTTP server. Tests use port=0 (ephemeral)."""
     metrics = metrics if metrics is not None else Metrics()
     server = ThreadingHTTPServer((host, port), make_handler(metrics))
@@ -159,7 +159,7 @@ def create_server(host: str = "0.0.0.0", port: int = 8000, metrics: Metrics | No
 
 
 def main() -> None:
-    host = os.environ.get("HOST", "0.0.0.0")
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
     server = create_server(host, port)
     print(f"{APP_NAME} {version_payload()['version']} listening on {host}:{port}", flush=True)
