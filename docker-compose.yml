@@ -1,0 +1,68 @@
+# Local stack: app + Prometheus + Grafana.
+#   docker compose up --build
+#   App        http://localhost:8000  (/health, /metrics, /version)
+#   Prometheus http://localhost:9090
+#   Grafana    http://localhost:3000  (admin / $GRAFANA_ADMIN_PASSWORD, default: admin)
+#
+# IMAGE_TAG is how deploys and rollbacks pin a release:
+#   IMAGE_TAG=v1.0.0 docker compose up -d app
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: deployment-monitoring-platform:${IMAGE_TAG:-latest}
+    container_name: deployment-monitoring-app
+    environment:
+      APP_VERSION: ${IMAGE_TAG:-1.0.0}
+      APP_ENV: local
+      # Uncomment to practise a degraded health check / alert:
+      # HEALTH_SIMULATE_FAILURE: database
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "scripts/health_check.py", "--url", "http://localhost:8000/health", "--retries", "1", "--timeout", "2"]
+      interval: 15s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: deployment-monitoring-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: deployment-monitoring-grafana
+    environment:
+      # Local demo only. Set a real password via the environment anywhere else.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:
