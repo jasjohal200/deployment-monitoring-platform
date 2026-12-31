@@ -1,0 +1,65 @@
+# CI pipeline: test -> security scan -> build image -> scan image.
+# These steps run on GitHub Actions runners when this repo is pushed;
+# they are defined here and were not executed locally for this project.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # App is standard-library only: no dependencies to install for tests.
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  security:
+    name: Security scan (bandit + pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install scanners (CI only, not app dependencies)
+        run: pip install bandit pip-audit
+      - name: Bandit static analysis
+        run: bandit -r app scripts
+      - name: pip-audit dependency check
+        # No third-party runtime dependencies today; this guards future ones.
+        run: pip-audit
+
+  docker:
+    name: Build and scan Docker image
+    runs-on: ubuntu-latest
+    needs: [test, security]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t deployment-monitoring-platform:${{ github.sha }} .
+      - name: Smoke test container health endpoint
+        run: |
+          docker run -d --name app-smoke -p 8000:8000 deployment-monitoring-platform:${{ github.sha }}
+          python3 scripts/health_check.py --url http://localhost:8000/health --retries 15 --interval 2
+          curl -fsS http://localhost:8000/metrics | head -20
+          docker rm -f app-smoke
+      - name: Trivy image vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: deployment-monitoring-platform:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
